@@ -1,0 +1,22 @@
+# Wiki QA Service
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install dependencies
+RUN pip install --no-cache-dir \
+    flask \
+    requests
+
+# Copy shared types and adapters
+COPY shared/ /app/shared/
+COPY adapters/ /app/adapters/
+
+# Copy wiki_qa service
+COPY services/wiki_qa/ /app/services/wiki_qa/
+
+# Expose port
+EXPOSE 8003
+
+# Run service
+CMD ["python", "services/wiki_qa/api.py"]

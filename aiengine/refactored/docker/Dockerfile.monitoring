@@ -1,0 +1,18 @@
+# Monitoring Service
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install dependencies
+RUN pip install --no-cache-dir \
+    flask \
+    requests
+
+# Copy monitoring service
+COPY monitoring/ /app/monitoring/
+
+# Expose port
+EXPOSE 8004
+
+# Run service
+CMD ["python", "monitoring/api.py"]

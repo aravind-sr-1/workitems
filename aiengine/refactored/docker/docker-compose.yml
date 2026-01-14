@@ -1,0 +1,94 @@
+version: '3.8'
+
+services:
+  # Core Neural Engine Service
+  core:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.core
+    container_name: ai-core-service
+    ports:
+      - "8001:8001"
+    environment:
+      - SERVICE_NAME=core
+      - LOG_LEVEL=INFO
+    volumes:
+      - core-data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Precheck Validation Service
+  precheck:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.precheck
+    container_name: ai-precheck-service
+    ports:
+      - "8002:8002"
+    environment:
+      - SERVICE_NAME=precheck
+      - CORE_API_URL=http://core:8001
+      - LOG_LEVEL=INFO
+    depends_on:
+      - core
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Wiki QA Service
+  wiki_qa:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.wiki_qa
+    container_name: ai-wiki-qa-service
+    ports:
+      - "8003:8003"
+    environment:
+      - SERVICE_NAME=wiki_qa
+      - CORE_API_URL=http://core:8001
+      - LOG_LEVEL=INFO
+    depends_on:
+      - core
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Monitoring Service
+  monitoring:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.monitoring
+    container_name: ai-monitoring-service
+    ports:
+      - "8004:8004"
+    environment:
+      - SERVICE_NAME=monitoring
+      - LOG_LEVEL=INFO
+    depends_on:
+      - core
+      - precheck
+      - wiki_qa
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  core-data:
+    driver: local
+
+networks:
+  default:
+    name: ai-services-network
