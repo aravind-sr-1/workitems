@@ -1,12 +1,17 @@
-# Monitoring Service
-FROM python:3.11-slim
+# Core Service
+FROM amr-registry-pre.caas.intel.com/onekit/ai/python:3.11-slim
+ENV http_proxy http://proxy-chain.intel.com:911
+ENV https_proxy http://proxy-chain.intel.com:912
+ENV socks_proxy http://proxy-chain.intel.com:1080
+ENV no_proxy intel.com,*.intel.com,.intel.com,10.0.0.0/8,192.168.0.0/16,localhost,127.0.0.0/8,134.134.0.0/16
 
 WORKDIR /app
 
 # Install dependencies
 RUN pip install --no-cache-dir \
     flask \
-    requests
+    requests \
+    python-dotenv
 
 # Copy monitoring service
 COPY monitoring/ /app/monitoring/

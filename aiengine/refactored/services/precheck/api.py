@@ -6,9 +6,14 @@ Independent service for precheck validation
 from flask import Flask, request, jsonify
 import logging
 import sys
+import os
 import requests
 from pathlib import Path
 from typing import Dict, Any
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv(Path(__file__).parent / '.env')
 
 # Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
@@ -28,7 +33,7 @@ domain_adapter = DomainAdapter()
 auth_manager = AuthManager()
 
 # Configuration
-CORE_API_URL = "http://localhost:8001"  # Core service URL
+CORE_API_URL = os.getenv('CORE_API_URL', 'http://localhost:8001')
 
 logger.info("Precheck Service initialized")
 

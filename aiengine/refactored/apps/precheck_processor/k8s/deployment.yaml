@@ -1,0 +1,145 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: precheck-processor
+  namespace: default
+  labels:
+    app: precheck-processor
+    version: v1
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: precheck-processor
+  template:
+    metadata:
+      labels:
+        app: precheck-processor
+        version: v1
+    spec:
+      containers:
+      - name: precheck-processor
+        image: your-registry/precheck-processor:latest
+        imagePullPolicy: Always
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        # Service URLs
+        - name: AI_ENGINE_URL
+          valueFrom:
+            configMapKeyRef:
+              name: precheck-processor-config
+              key: AI_ENGINE_URL
+        - name: AI_ENGINE_TIMEOUT
+          valueFrom:
+            configMapKeyRef:
+              name: precheck-processor-config
+              key: AI_ENGINE_TIMEOUT
+        - name: PRECHECK_SERVICE_URL
+          valueFrom:
+            configMapKeyRef:
+              name: precheck-processor-config
+              key: PRECHECK_SERVICE_URL
+        - name: WIKI_SERVICE_URL
+          valueFrom:
+            configMapKeyRef:
+              name: precheck-processor-config
+              key: WIKI_SERVICE_URL
+        - name: MONITORING_SERVICE_URL
+          valueFrom:
+            configMapKeyRef:
+              name: precheck-processor-config
+              key: MONITORING_SERVICE_URL
+        # Kafka Configuration
+        - name: KAFKA_BOOTSTRAP_SERVERS
+          valueFrom:
+            configMapKeyRef:
+              name: precheck-processor-config
+              key: KAFKA_BOOTSTRAP_SERVERS
+        - name: KAFKA_TOPIC
+          valueFrom:
+            configMapKeyRef:
+              name: precheck-processor-config
+              key: KAFKA_TOPIC
+        - name: KAFKA_GROUP_ID
+          valueFrom:
+            configMapKeyRef:
+              name: precheck-processor-config
+              key: KAFKA_GROUP_ID
+        # MongoDB Configuration
+        - name: MONGODB_URL
+          valueFrom:
+            configMapKeyRef:
+              name: precheck-processor-config
+              key: MONGODB_URL
+        - name: MONGODB_DATABASE
+          valueFrom:
+            configMapKeyRef:
+              name: precheck-processor-config
+              key: MONGODB_DATABASE
+        # Application Settings
+        - name: APP_LOG_LEVEL
+          valueFrom:
+            configMapKeyRef:
+              name: precheck-processor-config
+              key: APP_LOG_LEVEL
+        # Org Rules file path
+        - name: ORG_DECISIONS_RULES_FILE
+          value: "/app/config/org_decision_rules.yaml"
+        # API Configuration
+        - name: API_HOST
+          value: "0.0.0.0"
+        - name: API_PORT
+          value: "8080"
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        volumeMounts:
+        - name: org-rules
+          mountPath: /app/config
+          readOnly: true
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "2000m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 10
+      volumes:
+      - name: org-rules
+        configMap:
+          name: precheck-processor-config
+          items:
+          - key: org_decision_rules.yaml
+            path: org_decision_rules.yaml
+      restartPolicy: Always
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: precheck-processor-service
+  namespace: default
+  labels:
+    app: precheck-processor
+spec:
+  type: ClusterIP
+  ports:
+  - port: 8080
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: precheck-processor

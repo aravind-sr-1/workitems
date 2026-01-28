@@ -1,0 +1,8 @@
+*.pyc
+env
+env*
+.idea
+logs/
+.env
+.env.example
+all_env_test_configs.ini

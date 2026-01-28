@@ -8,9 +8,14 @@ import logging
 import sys
 import time
 import requests
+import os
 from pathlib import Path
 from collections import defaultdict
 from datetime import datetime
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv(Path(__file__).parent / '.env')
 
 # Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -31,11 +36,11 @@ metrics_store = {
     'predictions': []
 }
 
-# Service endpoints
+# Service endpoints - loaded from environment variables
 SERVICES = {
-    'core': 'http://localhost:8001',
-    'precheck': 'http://localhost:8002',
-    'wiki_qa': 'http://localhost:8003'
+    'core': os.getenv('CORE_SERVICE_URL', 'http://localhost:8001'),
+    'precheck': os.getenv('PRECHECK_SERVICE_URL', 'http://localhost:8002'),
+    'wiki_qa': os.getenv('WIKI_QA_SERVICE_URL', 'http://localhost:8003')
 }
 
 logger.info("Monitoring Service initialized")

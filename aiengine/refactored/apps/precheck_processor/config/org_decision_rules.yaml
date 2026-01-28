@@ -1,0 +1,66 @@
+# Organizational Decision Rules for Precheck Ingredients
+
+# Rules are organized by ingredient name, then by organization/team
+rules:
+  BATChk:
+    intel:
+      waiver_allowed: true
+      escalation_required: false
+      approver: "BA_TEAM"
+      notes: "WSE-driven, BA team can grant waiver"
+      auto_decision: "approve"
+      
+    tpv:
+      waiver_allowed: true
+      waiver_duration_days: 14
+      milestone_restriction: "pre_alpha"
+      escalation_required: true
+      escalation_to:
+        - "Mcmichael, Lonny"
+      notes: "2-week waiver until Alpha, then escalation required"
+      auto_decision: "manual_review"
+      
+  INFWCOSCHK:
+    intel:
+      waiver_allowed: true
+      escalation_required: true
+      approver: "DRIVER_TEAM"
+      notes: "Non-universal driver issues require driver team review"
+      auto_decision: "manual_review"
+      severity_override:
+        S1: "manual_review"
+        S2: "approve_with_comment"
+        
+  INGUWDAPICHK:
+    intel:
+      waiver_allowed: false
+      escalation_required: true
+      approver: "API_TEAM"
+      notes: "API dependency issues are critical"
+      auto_decision: "reject"
+      
+# Milestone-specific rules
+milestone_rules:
+  pre_alpha:
+    default_severity_threshold: "S2"
+    allow_waivers: true
+    
+  alpha:
+    default_severity_threshold: "S1"
+    allow_waivers: true
+    escalation_required: true
+    
+  beta:
+    default_severity_threshold: "S1"
+    allow_waivers: false
+    
+  rtm:
+    default_severity_threshold: "S1"
+    allow_waivers: false
+    block_on_failure: true
+
+# Project lifecycle rules
+project_lifecycle:
+  start_grace_period_days: 30
+  end_grace_period_days: 0
+  mid_project_threshold_days: 180

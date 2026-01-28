@@ -1,0 +1,110 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: precheck-processor-config
+  namespace: default
+data:
+  # Service URLs
+  AI_ENGINE_URL: "http://ai-neural-engine-service:8000"
+  AI_ENGINE_TIMEOUT: "30"
+  PRECHECK_SERVICE_URL: "http://precheck-service:8001"
+  PRECHECK_SERVICE_TIMEOUT: "30"
+  WIKI_SERVICE_URL: "http://wiki-qa-service:8002"
+  WIKI_SERVICE_TIMEOUT: "30"
+  MONITORING_SERVICE_URL: "http://monitoring-service:8003"
+  MONITORING_SERVICE_TIMEOUT: "10"
+  
+  # Kafka Configuration
+  KAFKA_BOOTSTRAP_SERVERS: "platci-kafdrop.idoc.intel.com:9092"
+  KAFKA_TOPIC: "platformci_precheck_raw_results"
+  KAFKA_GROUP_ID: "precheck_processor_group"
+  KAFKA_AUTO_OFFSET_RESET: "earliest"
+  KAFKA_ENABLE_AUTO_COMMIT: "false"
+  KAFKA_MAX_POLL_RECORDS: "10"
+  KAFKA_SESSION_TIMEOUT_MS: "30000"
+  
+  # MongoDB Configuration
+  MONGODB_URL: "mongodb://mongodb-service:27017"
+  MONGODB_DATABASE: "precheck_ai_db"
+  MONGODB_COLLECTION_EVENTS: "processed_events"
+  MONGODB_COLLECTION_PREDICTIONS: "predictions"
+  MONGODB_COLLECTION_STATISTICS: "statistics"
+  MONGODB_COLLECTION_FEEDBACK: "training_feedback"
+  
+  # Application Settings
+  APP_BATCH_SIZE: "10"
+  APP_RETRY_ATTEMPTS: "3"
+  APP_RETRY_DELAY_SECONDS: "5"
+  APP_LOG_LEVEL: "INFO"
+  
+  # Statistics
+  STATISTICS_ENABLED: "true"
+  STATISTICS_AGGREGATION_INTERVAL_SECONDS: "60"
+  
+  # Org Decisions
+  ORG_DECISIONS_ENABLED: "true"
+  
+  # Organizational Decision Rules (YAML file)
+  org_decision_rules.yaml: |
+    # Organizational Decision Rules for Precheck Ingredients
+    rules:
+      BATChk:
+        intel:
+          waiver_allowed: true
+          escalation_required: false
+          approver: "BA_TEAM"
+          notes: "WSE-driven, BA team can grant waiver"
+          auto_decision: "approve"
+          
+        tpv:
+          waiver_allowed: true
+          waiver_duration_days: 14
+          milestone_restriction: "pre_alpha"
+          escalation_required: true
+          escalation_to:
+            - "Mcmichael, Lonny"
+          notes: "2-week waiver until Alpha, then escalation required"
+          auto_decision: "manual_review"
+          
+      INFWCOSCHK:
+        intel:
+          waiver_allowed: true
+          escalation_required: true
+          approver: "DRIVER_TEAM"
+          notes: "Non-universal driver issues require driver team review"
+          auto_decision: "manual_review"
+          severity_override:
+            S1: "manual_review"
+            S2: "approve_with_comment"
+            
+      INGUWDAPICHK:
+        intel:
+          waiver_allowed: false
+          escalation_required: true
+          approver: "API_TEAM"
+          notes: "API dependency issues are critical"
+          auto_decision: "reject"
+          
+    milestone_rules:
+      pre_alpha:
+        default_severity_threshold: "S2"
+        allow_waivers: true
+        
+      alpha:
+        default_severity_threshold: "S1"
+        allow_waivers: true
+        escalation_required: true
+        
+      beta:
+        default_severity_threshold: "S1"
+        allow_waivers: false
+        
+      rtm:
+        default_severity_threshold: "S1"
+        allow_waivers: false
+        block_on_failure: true
+
+    project_lifecycle:
+      start_grace_period_days: 30
+      end_grace_period_days: 0
+      mid_project_threshold_days: 180
