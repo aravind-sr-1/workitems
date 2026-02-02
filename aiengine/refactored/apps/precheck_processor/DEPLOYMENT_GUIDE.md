@@ -253,6 +253,13 @@ kubectl create namespace precheck
 # Deploy MongoDB (if not already available)
 kubectl apply -f k8s/mongodb.yaml
 
+# Deploy Redis (for dynamic org rules caching)
+kubectl apply -f k8s/redis.yaml
+
+# Verify Redis is running
+kubectl get pods -l app=redis
+kubectl logs redis-0
+
 # Deploy ConfigMap
 kubectl apply -f k8s/configmap.yaml
 
@@ -271,7 +278,38 @@ kubectl get svc precheck-processor-service
 kubectl logs -f deployment/precheck-processor
 ```
 
-### Step 5: Access the API
+### Step 5: Migrate Org Rules to MongoDB (First Time Only)
+
+After deploying Redis and MongoDB, migrate the organizational rules:
+
+```bash
+# Port-forward to access the application pod
+kubectl port-forward deployment/precheck-processor 8080:8080
+
+# In another terminal, run the migration
+python scripts/migrate_org_rules_to_mongodb.py migrate \
+  --file config/org_decision_rules.yaml \
+  --version v1_initial_migration
+
+# Verify migration
+python scripts/migrate_org_rules_to_mongodb.py view
+```
+
+Alternatively, if you have kubectl exec access:
+
+```bash
+# Get pod name
+POD=$(kubectl get pod -l app=precheck-processor -o jsonpath="{.items[0].metadata.name}")
+
+# Run migration inside pod
+kubectl exec -it $POD -- python scripts/migrate_org_rules_to_mongodb.py migrate \
+  --file config/org_decision_rules.yaml \
+  --version v1_initial_migration
+```
+
+**Note**: After migration, org rules will be loaded from MongoDB with Redis caching. The YAML file serves as a fallback. See [DYNAMIC_ORG_RULES.md](DYNAMIC_ORG_RULES.md) for managing rules dynamically.
+
+### Step 6: Access the API
 
 ```bash
 # Get the service external IP/port
@@ -367,6 +405,57 @@ curl http://localhost:8080/api/statistics/history?limit=10
 ```
 
 See [API_EXAMPLES.md](API_EXAMPLES.md) for more examples.
+
+### Managing Organizational Rules Dynamically
+
+The system supports dynamic rule updates without pod restarts using MongoDB + Redis caching. See [DYNAMIC_ORG_RULES.md](DYNAMIC_ORG_RULES.md) for complete documentation.
+
+#### Quick Operations
+
+```bash
+# View current rules
+curl http://localhost:8080/api/org-rules
+
+# Update organization thresholds (requires API key)
+curl -X POST http://localhost:8080/api/org-rules/OrgA \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-admin-api-key" \
+  -d '{
+    "auto_approve_threshold": 0.95,
+    "auto_reject_threshold": 0.15
+  }'
+
+# Force cache refresh for immediate effect
+curl -X POST http://localhost:8080/api/org-rules/cache/refresh \
+  -H "X-API-Key: your-admin-api-key"
+
+# View rule version history
+curl http://localhost:8080/api/org-rules/versions \
+  -H "X-API-Key: your-admin-api-key"
+```
+
+#### Migration and Management
+
+```bash
+# Migrate YAML rules to MongoDB (first time)
+python scripts/migrate_org_rules_to_mongodb.py migrate \
+  --file config/org_decision_rules.yaml
+
+# View current active rules
+python scripts/migrate_org_rules_to_mongodb.py view
+
+# List all rule versions
+python scripts/migrate_org_rules_to_mongodb.py list
+```
+
+**Benefits:**
+- ✅ Update rules without pod restart
+- ✅ 30-minute cache (configurable)
+- ✅ Version history for rollback
+- ✅ API-driven for automation
+- ✅ Fallback to YAML for resilience
+
+See [ORG_RULES_QUICK_REFERENCE.md](ORG_RULES_QUICK_REFERENCE.md) for quick commands.
 
 ### Scaling
 

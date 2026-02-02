@@ -38,6 +38,27 @@ rules:
       approver: "API_TEAM"
       notes: "API dependency issues are critical"
       auto_decision: "reject"
+  
+  OpenVino:
+    intel:
+      waiver_allowed: true
+      escalation_required: false
+      approver: "OPENVINO_TEAM"
+      notes: "OpenVino issues - typically non-blocking for development"
+      auto_decision: "approve"
+      confidence_threshold: 0.70
+      auto_approve_threshold: 0.75
+      auto_reject_threshold: 0.25
+      require_manual_review:
+        - "CRITICAL"
+        - "BLOCKER"
+    
+    default:
+      waiver_allowed: true
+      escalation_required: false
+      auto_decision: "approve_with_comment"
+      confidence_threshold: 0.60
+      notes: "Default OpenVino handling - allow with notification"
       
 # Milestone-specific rules
 milestone_rules:

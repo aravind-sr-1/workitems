@@ -1,0 +1,227 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Monitoring Service API",
+    "description": "Centralized monitoring API for all services",
+    "version": "1.0.0",
+    "contact": {
+      "name": "AI Engine Team"
+    }
+  },
+  "basePath": "/",
+  "schemes": ["http", "https"],
+  "tags": [
+    {"name": "Health", "description": "Health check endpoints"},
+    {"name": "Metrics", "description": "Metrics collection and reporting"},
+    {"name": "Predictions", "description": "Prediction tracking"},
+    {"name": "Alerts", "description": "Alert management"},
+    {"name": "Dashboard", "description": "Dashboard data"}
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Health check endpoint",
+        "description": "Returns the health status of the monitoring service",
+        "responses": {
+          "200": {
+            "description": "Service health status",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "status": {"type": "string", "example": "healthy"},
+                "service": {"type": "string", "example": "monitoring-service"},
+                "version": {"type": "string", "example": "1.0.0"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/record": {
+      "post": {
+        "tags": ["Metrics"],
+        "summary": "Record a metric from a service",
+        "description": "Records metrics like requests, errors, latencies, and predictions",
+        "parameters": [
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "required": ["service", "metric_type", "value"],
+              "properties": {
+                "service": {"type": "string", "example": "precheck", "description": "Service name"},
+                "metric_type": {"type": "string", "enum": ["request", "error", "latency", "prediction"], "example": "request"},
+                "value": {"type": "number", "example": 123},
+                "metadata": {"type": "object", "description": "Additional metadata"}
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Metric recorded successfully",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "success": {"type": "boolean", "example": true}
+              }
+            }
+          },
+          "500": {
+            "description": "Error recording metric",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {"type": "string"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/summary": {
+      "get": {
+        "tags": ["Metrics"],
+        "summary": "Get summary of all metrics",
+        "description": "Returns aggregated metrics including requests, errors, latencies, and error rates",
+        "responses": {
+          "200": {
+            "description": "Metrics summary",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "total_requests": {"type": "object", "description": "Total requests per service"},
+                "total_errors": {"type": "object", "description": "Total errors per service"},
+                "average_latencies": {"type": "object", "description": "Average latencies per service"},
+                "error_rates": {"type": "object", "description": "Error rates per service"},
+                "prediction_count": {"type": "integer", "description": "Total number of predictions"}
+              }
+            }
+          },
+          "500": {
+            "description": "Error retrieving metrics",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {"type": "string"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/health/all": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Check health of all services",
+        "description": "Checks the health status of all registered services",
+        "responses": {
+          "200": {
+            "description": "Health status of all services",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "overall_status": {"type": "string", "enum": ["healthy", "degraded"], "example": "healthy"},
+                "services": {"type": "object", "description": "Health status per service"},
+                "timestamp": {"type": "string", "format": "date-time"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/predictions/recent": {
+      "get": {
+        "tags": ["Predictions"],
+        "summary": "Get recent predictions",
+        "description": "Returns the most recent predictions from all services",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "type": "integer",
+            "default": 10,
+            "description": "Number of recent predictions to retrieve"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent predictions",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "predictions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "service": {"type": "string"},
+                      "timestamp": {"type": "string", "format": "date-time"},
+                      "confidence": {"type": "number"},
+                      "metadata": {"type": "object"}
+                    }
+                  }
+                },
+                "total": {"type": "integer"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts": {
+      "get": {
+        "tags": ["Alerts"],
+        "summary": "Get active alerts",
+        "description": "Returns all active alerts based on error rates and service health",
+        "responses": {
+          "200": {
+            "description": "Active alerts",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "alerts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "severity": {"type": "string", "enum": ["high", "critical"]},
+                      "service": {"type": "string"},
+                      "message": {"type": "string"},
+                      "timestamp": {"type": "string", "format": "date-time"}
+                    }
+                  }
+                },
+                "count": {"type": "integer"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard": {
+      "get": {
+        "tags": ["Dashboard"],
+        "summary": "Get dashboard data",
+        "description": "Returns complete dashboard data including metrics, health status, and alerts",
+        "responses": {
+          "200": {
+            "description": "Complete dashboard data",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "metrics": {"type": "object", "description": "Metrics summary"},
+                "health": {"type": "object", "description": "Health status of all services"},
+                "alerts": {"type": "object", "description": "Active alerts"},
+                "timestamp": {"type": "string", "format": "date-time"}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -5,7 +5,7 @@ metadata:
   namespace: default
 data:
   # Service URLs
-  AI_ENGINE_URL: "http://ai-neural-engine-service:8000"
+  AI_ENGINE_URL: "http://10.39.135.68:31448"
   AI_ENGINE_TIMEOUT: "30"
   PRECHECK_SERVICE_URL: "http://precheck-service:8001"
   PRECHECK_SERVICE_TIMEOUT: "30"

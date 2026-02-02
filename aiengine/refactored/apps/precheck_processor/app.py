@@ -447,16 +447,41 @@ class PrecheckProcessor:
         # Save feedback to database
         self.db_handler.save_training_feedback(feedback.to_dict())
         
+        # Prepare metadata for AI engine
+        ai_metadata = {
+            'error_code': prediction_data['error_code'],
+            'severity': prediction_data['severity'],
+            'ingredient': prediction_data['ingredient'],
+            'precheck_name': prediction_data['precheck_name'],
+            'predicted_decision': ai_decision,
+            'confidence': prediction_data['confidence'],
+            'risk_score': prediction_data.get('risk_score', 0.0),
+            'user': user
+        }
+        
         # Submit to AI engine for training
         success = self.ai_client.submit_training_feedback(
             prediction_id=prediction_id,
             actual_decision=human_decision,
             feedback_type=feedback_type,
-            metadata=feedback.metadata
+            metadata=ai_metadata
         )
         
         if success:
             self.db_handler.mark_feedback_submitted(feedback_id)
+            
+            # Update prediction with human feedback
+            self.db_handler.update_prediction_with_feedback(
+                prediction_id=prediction_id,
+                human_feedback={
+                    'decision': human_decision,
+                    'feedback_type': feedback_type,
+                    'user': user,
+                    'notes': notes,
+                    'submitted_at': datetime.utcnow().isoformat()
+                }
+            )
+            
             if self.stats_tracker:
                 self.stats_tracker.record_training_feedback_submitted()
             

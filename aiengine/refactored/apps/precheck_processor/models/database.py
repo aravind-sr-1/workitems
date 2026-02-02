@@ -290,3 +290,39 @@ class MongoDBHandler:
         except PyMongoError as e:
             logger.error(f"Failed to mark feedback as submitted: {e}")
             return False
+    
+    def update_prediction_with_feedback(
+        self,
+        prediction_id: str,
+        human_feedback: Dict[str, Any]
+    ) -> bool:
+        """
+        Update a prediction with human feedback.
+        
+        Args:
+            prediction_id: Prediction ID
+            human_feedback: Human feedback data
+            
+        Returns:
+            True if updated successfully
+        """
+        try:
+            collection = self.collections.get('predictions')
+            if collection is None:
+                return False
+            
+            result = collection.update_one(
+                {'prediction_id': prediction_id},
+                {
+                    '$set': {
+                        'human_feedback': human_feedback,
+                        'feedback_submitted': True
+                    }
+                }
+            )
+            
+            return result.modified_count > 0
+        
+        except PyMongoError as e:
+            logger.error(f"Failed to update prediction with feedback: {e}")
+            return False

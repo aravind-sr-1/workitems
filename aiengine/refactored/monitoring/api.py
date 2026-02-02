@@ -4,6 +4,7 @@ Centralized monitoring for all services
 """
 
 from flask import Flask, request, jsonify
+from flasgger import Swagger
 import logging
 import sys
 import time
@@ -26,6 +27,10 @@ logger = logging.getLogger(__name__)
 
 # Initialize Flask app
 app = Flask(__name__)
+
+# Initialize Swagger from swagger.json file
+swagger_file = Path(__file__).parent / 'swagger.json'
+swagger = Swagger(app, template_file=str(swagger_file))
 
 # In-memory storage for metrics (use Redis/Prometheus in production)
 metrics_store = {
@@ -58,17 +63,7 @@ def health():
 
 @app.route('/api/v1/metrics/record', methods=['POST'])
 def record_metric():
-    """
-    Record a metric from a service
-    
-    Request body:
-    {
-        "service": "precheck",
-        "metric_type": "request|error|latency|prediction",
-        "value": 123,
-        "metadata": {...}
-    }
-    """
+    """Record a metric from a service"""
     try:
         data = request.get_json()
         service = data.get('service')
@@ -236,4 +231,4 @@ def dashboard():
 if __name__ == '__main__':
     port = 8004  # Monitoring service port
     logger.info(f"Starting Monitoring Service on port {port}")
-    app.run(host='0.0.0.0', port=port, debug=False)
+    app.run(host='0.0.0.0', port=port, debug=True)

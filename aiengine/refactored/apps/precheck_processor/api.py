@@ -3,10 +3,22 @@
 import logging
 from typing import List, Optional, Dict, Any
 from datetime import datetime
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Depends, Security
+from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
+import os
 
 logger = logging.getLogger(__name__)
+
+# API Key authentication for administrative endpoints
+API_KEY_HEADER = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+def verify_api_key(api_key: str = Security(API_KEY_HEADER)):
+    """Verify API key for admin endpoints."""
+    expected_key = os.getenv("ADMIN_API_KEY")
+    if not expected_key or api_key != expected_key:
+        raise HTTPException(status_code=403, detail="Invalid or missing API key")
+    return api_key
 
 
 # Request/Response Models
@@ -76,6 +88,26 @@ class StatisticsResponse(BaseModel):
     avg_confidence: float
     success_rate: float
     by_ingredient: Dict[str, int]
+
+
+class OrgRulesUpdateRequest(BaseModel):
+    """Request model for updating org rules."""
+    rules_data: Dict[str, Any] = Field(..., description="Complete rules data or partial update")
+    version: Optional[str] = Field(None, description="Version string (auto-generated if not provided)")
+
+
+class OrgRulesUpdateResponse(BaseModel):
+    """Response model for org rules update."""
+    success: bool
+    message: str
+    version: Optional[str] = None
+
+
+class OrgRulesResponse(BaseModel):
+    """Response model for org rules."""
+    rules: Dict[str, Any]
+    version: Optional[str] = None
+    cached: bool
     by_precheck: Dict[str, int]
     by_severity: Dict[str, int]
     by_decision: Dict[str, int]
@@ -414,4 +446,235 @@ def create_api_app(processor_instance) -> FastAPI:
             logger.error(f"Error fetching statistics history: {e}", exc_info=True)
             raise HTTPException(status_code=500, detail=str(e))
     
+    # ==================== ORG RULES MANAGEMENT ====================
+    
+    @app.get("/api/org-rules", response_model=OrgRulesResponse, tags=["Configuration"])
+    async def get_org_rules():
+        """
+        Get current organizational decision rules.
+        
+        Returns the currently active org rules, indicating whether they came from cache or database.
+        
+        **Returns:**
+        - Rules data dictionary
+        - Version information
+        - Cache status
+        """
+        try:
+            from services.org_rules_manager import OrgRulesManager
+            from config.config_loader import load
+            
+            config = load()
+            manager = OrgRulesManager(
+                mongodb_url=config.mongodb.url,
+                mongodb_database=config.mongodb.database,
+                redis_url=config.redis.url,
+                org_rules_collection=config.mongodb.collections.get('org_rules', 'org_decision_rules'),
+                cache_ttl=config.redis.cache_ttl
+            )
+            
+            rules = manager.get_active_rules()
+            if not rules:
+                raise HTTPException(status_code=404, detail="No active org rules found")
+            
+            # Check if cached
+            import redis
+            redis_client = redis.from_url(config.redis.url, decode_responses=True)
+            cached = redis_client.exists('org_decision_rules') > 0
+            
+            return OrgRulesResponse(
+                rules=rules,
+                version=rules.get('version'),
+                cached=cached
+            )
+            
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Error fetching org rules: {e}", exc_info=True)
+            raise HTTPException(status_code=500, detail=str(e))
+    
+    @app.put("/api/org-rules", response_model=OrgRulesUpdateResponse, tags=["Configuration"])
+    async def update_org_rules(
+        request: OrgRulesUpdateRequest,
+        api_key: str = Depends(verify_api_key)
+    ):
+        """
+        Update organizational decision rules dynamically (requires API key).
+        
+        This endpoint allows updating org rules without redeployment. The new rules
+        are stored in MongoDB and the Redis cache is cleared to force reload.
+        
+        **Authentication:**
+        - Requires `X-API-Key` header with valid admin API key
+        
+        **Request:**
+        - `rules_data`: Complete rules dictionary or partial update
+        - `version`: Optional version string (auto-generated if not provided)
+        
+        **Process:**
+        1. Validates rules data structure
+        2. Stores new version in MongoDB
+        3. Deactivates previous versions
+        4. Clears Redis cache
+        5. New rules take effect within cache TTL (30 minutes) or immediately on next request
+        
+        **Example:**
+        ```json
+        {
+            "rules_data": {
+                "organizations": {
+                    "OrgA": {
+                        "auto_approve_threshold": 0.90,
+                        "auto_reject_threshold": 0.20
+                    }
+                }
+            },
+            "version": "v2026_Q1_update"
+        }
+        ```
+        """
+        try:
+            from services.org_rules_manager import OrgRulesManager
+            from config.config_loader import load
+            
+            config = load()
+            manager = OrgRulesManager(
+                mongodb_url=config.mongodb.url,
+                mongodb_database=config.mongodb.database,
+                redis_url=config.redis.url,
+                org_rules_collection=config.mongodb.collections.get('org_rules', 'org_decision_rules'),
+                cache_ttl=config.redis.cache_ttl
+            )
+            
+            version = manager.update_rules(request.rules_data, request.version)
+            
+            return OrgRulesUpdateResponse(
+                success=True,
+                message=f"Org rules updated successfully to version {version}",
+                version=version
+            )
+            
+        except Exception as e:
+            logger.error(f"Error updating org rules: {e}", exc_info=True)
+            return OrgRulesUpdateResponse(
+                success=False,
+                message=f"Failed to update org rules: {str(e)}"
+            )
+    
+    @app.post("/api/org-rules/{org_name}", response_model=OrgRulesUpdateResponse, tags=["Configuration"])
+    async def update_organization_rules(
+        org_name: str,
+        org_rules: Dict[str, Any],
+        api_key: str = Depends(verify_api_key)
+    ):
+        """
+        Update rules for a specific organization (requires API key).
+        
+        This is a convenience endpoint to update rules for a single organization
+        without having to provide the complete rules structure.
+        
+        **Parameters:**
+        - `org_name`: Organization identifier
+        - `org_rules`: Rules dictionary for this organization
+        
+        **Example:**
+        ```json
+        {
+            "auto_approve_threshold": 0.95,
+            "auto_reject_threshold": 0.15,
+            "require_manual_review": ["CRITICAL", "HIGH"],
+            "notifications_enabled": true
+        }
+        ```
+        """
+        try:
+            from services.org_rules_manager import OrgRulesManager
+            from config.config_loader import load
+            
+            config = load()
+            manager = OrgRulesManager(
+                mongodb_url=config.mongodb.url,
+                mongodb_database=config.mongodb.database,
+                redis_url=config.redis.url,
+                org_rules_collection=config.mongodb.collections.get('org_rules', 'org_decision_rules'),
+                cache_ttl=config.redis.cache_ttl
+            )
+            
+            version = manager.update_organization_rules(org_name, org_rules)
+            
+            return OrgRulesUpdateResponse(
+                success=True,
+                message=f"Rules for organization '{org_name}' updated to version {version}",
+                version=version
+            )
+            
+        except Exception as e:
+            logger.error(f"Error updating organization rules: {e}", exc_info=True)
+            return OrgRulesUpdateResponse(
+                success=False,
+                message=f"Failed to update organization rules: {str(e)}"
+            )
+    
+    @app.post("/api/org-rules/cache/refresh", tags=["Configuration"])
+    async def refresh_cache(api_key: str = Depends(verify_api_key)):
+        """
+        Force refresh the Redis cache with current MongoDB rules (requires API key).
+        
+        Use this endpoint after updating rules in MongoDB directly to immediately
+        update the cache without waiting for TTL expiration.
+        """
+        try:
+            from services.org_rules_manager import OrgRulesManager
+            from config.config_loader import load
+            
+            config = load()
+            manager = OrgRulesManager(
+                mongodb_url=config.mongodb.url,
+                mongodb_database=config.mongodb.database,
+                redis_url=config.redis.url,
+                org_rules_collection=config.mongodb.collections.get('org_rules', 'org_decision_rules'),
+                cache_ttl=config.redis.cache_ttl
+            )
+            
+            manager.force_cache_refresh()
+            
+            return {"success": True, "message": "Cache refreshed successfully"}
+            
+        except Exception as e:
+            logger.error(f"Error refreshing cache: {e}", exc_info=True)
+            return {"success": False, "message": f"Failed to refresh cache: {str(e)}"}
+    
+    @app.get("/api/org-rules/versions", tags=["Configuration"])
+    async def list_rule_versions(
+        limit: int = Query(10, description="Maximum number of versions to return"),
+        api_key: str = Depends(verify_api_key)
+    ):
+        """
+        List recent org rule versions (requires API key).
+        
+        Returns a list of recent rule versions with metadata.
+        """
+        try:
+            from services.org_rules_manager import OrgRulesManager
+            from config.config_loader import load
+            
+            config = load()
+            manager = OrgRulesManager(
+                mongodb_url=config.mongodb.url,
+                mongodb_database=config.mongodb.database,
+                redis_url=config.redis.url,
+                org_rules_collection=config.mongodb.collections.get('org_rules', 'org_decision_rules'),
+                cache_ttl=config.redis.cache_ttl
+            )
+            
+            versions = manager.list_versions(limit=limit)
+            
+            return {"versions": versions}
+            
+        except Exception as e:
+            logger.error(f"Error listing versions: {e}", exc_info=True)
+            raise HTTPException(status_code=500, detail=str(e))
+    
     return app
+

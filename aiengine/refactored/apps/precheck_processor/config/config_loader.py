@@ -2,9 +2,14 @@
 
 import os
 import yaml
+import json
+import logging
 from typing import Dict, Any, Optional
 from dataclasses import dataclass, field
 from pathlib import Path
+from datetime import datetime
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -32,6 +37,13 @@ class MongoDBConfig:
     url: str
     database: str
     collections: Dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class RedisConfig:
+    """Redis configuration."""
+    url: str
+    cache_ttl: int = 1800  # 30 minutes in seconds
 
 
 @dataclass
@@ -63,6 +75,7 @@ class AppConfig:
     services: Dict[str, ServiceConfig]
     kafka: KafkaConfig
     mongodb: MongoDBConfig
+    redis: RedisConfig
     application: ApplicationConfig
     statistics: StatisticsConfig
     org_decisions: OrgDecisionsConfig
@@ -151,8 +164,15 @@ class ConfigLoader:
                 'processed_events': os.getenv('MONGODB_COLLECTION_EVENTS', 'processed_events'),
                 'predictions': os.getenv('MONGODB_COLLECTION_PREDICTIONS', 'predictions'),
                 'statistics': os.getenv('MONGODB_COLLECTION_STATISTICS', 'statistics'),
-                'training_feedback': os.getenv('MONGODB_COLLECTION_FEEDBACK', 'training_feedback')
+                'training_feedback': os.getenv('MONGODB_COLLECTION_FEEDBACK', 'training_feedback'),
+                'org_rules': os.getenv('MONGODB_COLLECTION_ORG_RULES', 'org_decision_rules')
             }
+        )
+        
+        # Parse Redis config
+        redis = RedisConfig(
+            url=os.getenv('REDIS_URL', 'redis://redis-service:6379/0'),
+            cache_ttl=int(os.getenv('REDIS_CACHE_TTL', '1800'))
         )
         
         # Parse application config
@@ -178,12 +198,13 @@ class ConfigLoader:
         # Load organizational rules if enabled
         org_rules = None
         if org_decisions.enabled:
-            org_rules = self._load_org_rules(org_decisions.rules_file)
+            org_rules = self._load_org_rules_with_cache(mongodb, redis, org_decisions.rules_file)
         
         self._config = AppConfig(
             services=services,
             kafka=kafka,
             mongodb=mongodb,
+            redis=redis,
             application=application,
             statistics=statistics,
             org_decisions=org_decisions,
@@ -192,9 +213,86 @@ class ConfigLoader:
         
         return self._config
     
-    def _load_org_rules(self, rules_file: str) -> Dict[str, Any]:
+    def _load_org_rules_with_cache(
+        self, 
+        mongodb_config: MongoDBConfig, 
+        redis_config: RedisConfig,
+        fallback_file: str
+    ) -> Dict[str, Any]:
         """
-        Load organizational decision rules from YAML file.
+        Load organizational decision rules from Redis cache or MongoDB.
+        Falls back to YAML file if database is unavailable.
+        
+        Args:
+            mongodb_config: MongoDB configuration
+            redis_config: Redis configuration
+            fallback_file: Path to fallback YAML file
+        
+        Returns:
+            Dict containing organizational rules
+        """
+        try:
+            import redis
+            from pymongo import MongoClient
+            
+            # Try Redis cache first
+            try:
+                redis_client = redis.from_url(redis_config.url, decode_responses=True)
+                cached_rules = redis_client.get('org_decision_rules')
+                
+                if cached_rules:
+                    logger.info("Loaded org decision rules from Redis cache")
+                    return json.loads(cached_rules)
+            except Exception as e:
+                logger.warning(f"Redis cache unavailable: {e}")
+            
+            # Try MongoDB
+            try:
+                mongo_client = MongoClient(mongodb_config.url)
+                db = mongo_client[mongodb_config.database]
+                collection = db[mongodb_config.collections['org_rules']]
+                
+                # Get the latest rules document
+                rules_doc = collection.find_one(
+                    {'active': True},
+                    sort=[('version', -1), ('updated_at', -1)]
+                )
+                
+                if rules_doc:
+                    # Remove MongoDB _id field
+                    rules_data = {k: v for k, v in rules_doc.items() if k not in ['_id', 'active', 'version', 'updated_at', 'created_at']}
+                    
+                    # Cache in Redis
+                    try:
+                        redis_client = redis.from_url(redis_config.url, decode_responses=True)
+                        redis_client.setex(
+                            'org_decision_rules',
+                            redis_config.cache_ttl,
+                            json.dumps(rules_data)
+                        )
+                        logger.info("Cached org decision rules in Redis")
+                    except Exception as e:
+                        logger.warning(f"Failed to cache rules in Redis: {e}")
+                    
+                    logger.info(f"Loaded org decision rules from MongoDB (version: {rules_doc.get('version', 'unknown')})")
+                    mongo_client.close()
+                    return rules_data
+                
+                mongo_client.close()
+                logger.warning("No active org decision rules found in MongoDB, falling back to YAML")
+                
+            except Exception as e:
+                logger.warning(f"MongoDB unavailable: {e}, falling back to YAML file")
+            
+        except ImportError as e:
+            logger.warning(f"Redis library not available: {e}, loading from YAML file")
+        
+        # Fallback to YAML file
+        return self._load_org_rules_from_file(fallback_file)
+    
+    def _load_org_rules_from_file(self, rules_file: str) -> Dict[str, Any]:
+        """
+        Load organizational decision rules from YAML file (fallback).
         
         Args:
             rules_file: Path to the rules file (relative to base_dir or absolute)
@@ -210,10 +308,11 @@ class ConfigLoader:
             rules_path = Path(rules_file)
         
         if not rules_path.exists():
-            print(f"Warning: Organizational rules file not found: {rules_path}")
+            logger.warning(f"Organizational rules file not found: {rules_path}")
             return {}
         
         with open(rules_path, 'r') as f:
+            logger.info(f"Loaded org decision rules from YAML file: {rules_path}")
             return yaml.safe_load(f)
     
     def get_config(self) -> AppConfig:

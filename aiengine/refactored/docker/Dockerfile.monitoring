@@ -11,7 +11,8 @@ WORKDIR /app
 RUN pip install --no-cache-dir \
     flask \
     requests \
-    python-dotenv
+    python-dotenv \
+    flasgger
 
 # Copy monitoring service
 COPY monitoring/ /app/monitoring/
